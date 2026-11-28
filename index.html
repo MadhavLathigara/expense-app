@@ -53,7 +53,7 @@ main{overflow-x:hidden}
 .sheet,.ned{touch-action:pan-y}
 .tiles>*,.stats>*,.grid2>*,.cols>*,.sumcards>*{min-width:0}
 body{font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
-  min-height:100vh;padding-bottom:calc(var(--nav-h) + var(--sab) + 16px);overscroll-behavior-y:none}
+  min-height:100vh;padding-bottom:calc(var(--nav-h) + var(--sab) + 16px)}   /* no overscroll-behavior here: on Android Chrome it blocked finger scrolling */
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer;border:0;background:none;padding:0}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
