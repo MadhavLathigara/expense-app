@@ -184,6 +184,7 @@ The app runs in any modern browser. On Android, open the link in Chrome and use 
 
 ## 💾 Backup & restore
 
+- **Weekly automatic backup:** once a week the app keeps one full copy of all your data inside the app (Settings → Weekly automatic backup → Restore). If your data suddenly gets much smaller, the old backup is kept safe and not replaced. On Windows (Edge/Chrome) you can also pick a file once (for example in OneDrive) and the app updates it every week by itself. This in-app copy is deleted if you delete the app, so keep saving a backup file too.
 - **Backup:** Settings → **Save backup file**. On iPhone, choose *Save to Files* (for example, iCloud Drive).
 - **Restore:** Settings → **Restore from backup file**, then pick your file.
   Restoring **replaces** the data on that device with the data from the file.

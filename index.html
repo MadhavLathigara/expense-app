@@ -1152,6 +1152,29 @@ function yearView(){
   return h;
 }
 
+function weeklyCard(){
+  let h = `<div class="card"><h2>🗓️ Weekly automatic backup</h2>`;
+  if(!W.ok) return h + `<p class="small muted" style="margin:0">Not available in this browser. Use “Save backup file” below.</p></div>`;
+  if(W.info){
+    const next = fmtDate(new Date(Date.parse(W.info.at)+WEEK).toISOString());
+    h += `<p class="small" style="margin-top:0">✅ Last full backup: <b>${fmtDate(W.info.at)}</b> · ${W.info.exp} expenses${W.info.entries-W.info.exp>0?` + ${W.info.entries-W.info.exp} other item${W.info.entries-W.info.exp===1?"":"s"}`:""}<br><span class="muted">Next one: ${next} (automatic, when you open the app)</span></p>`;
+  } else h += `<p class="small muted" style="margin-top:0">The first full backup is made when you add some entries.</p>`;
+  if(W.shrunk) h += `<p class="small cr"><b>⚠️ Your data is much smaller than in the last backup</b>, so the old backup was kept safe and not replaced. If you deleted things on purpose, tap “Back up now”. If not, tap “Restore weekly backup”.</p>`;
+  h += `<p class="small muted">Every week the app keeps <b>one full copy</b> of all your data inside the app, so you can get it back if something goes wrong. If you delete the app itself, this copy is deleted too.</p>`;
+  h += `<div class="btns">${W.info?`<button class="btn ghost block" data-act="weeklyRestore">♻️ Restore weekly backup</button>`:""}
+    <button class="btn ghost block" data-act="weeklyNow">🔄 Back up now</button></div>`;
+  if(fileSupport){
+    h += `<div class="small" style="margin-top:12px"><b>💻 Also save to a file every week</b><br><span class="muted">Pick a file once, for example in your OneDrive folder. The app then updates it every week by itself.</span></div>`;
+    if(W.file){
+      h += `<p class="small" style="margin:8px 0">File: <b>${esc(W.fileName)}</b>${W.fileAt?` · last saved <b>${fmtDate(W.fileAt)}</b>`:""}</p>`;
+      if(W.filePerm && W.filePerm!=="granted") h += `<p class="small cr" style="margin:6px 0">The browser needs your OK to keep saving to this file.</p><button class="btn primary block" data-act="weeklyAllow">Allow saving to file</button>`;
+      h += `<div class="btns" style="margin-top:8px"><button class="btn ghost block" data-act="weeklyPick">Choose a different file</button><button class="btn ghost block" data-act="weeklyStopFile">Stop saving to file</button></div>`;
+    } else h += `<div style="margin-top:8px"><button class="btn primary block" data-act="weeklyPick">📁 Choose backup file</button></div>`;
+  } else {
+    h += `<p class="small muted" style="margin-bottom:0">📱 On iPhone and Android, the weekly copy stays inside the app. To also keep a copy outside the phone (for example in iCloud Drive), use “Save backup file” below now and then.</p>`;
+  }
+  return h + `</div>`;
+}
 function settingsView(){
   const lb = D.settings.lastBackup ? new Date(D.settings.lastBackup).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"}) : "Never";
   let h = `<div class="card"><div class="row between"><div><b>Animations</b><div class="small muted">Smooth movement, counting numbers, confetti</div></div>
@@ -1167,9 +1190,10 @@ function settingsView(){
   h += `<div class="card"><h2>Payment modes</h2>`;
   D.payments.forEach(p=>{ h += `<button class="srow" data-act="editPay" data-id="${p.id}"><div class="mid"><b>${esc(p.name)}</b></div><span class="muted">›</span></button>`; });
   h += `<div style="margin-top:12px"><button class="btn ghost block" data-act="addPay">+ Add payment mode</button></div></div>`;
+  h += weeklyCard();
   h += `<div class="card"><h2>Backup & your data</h2>
     <p class="small muted" style="margin-top:0">🔒 Your expenses, credits, projects, lend/borrow records and notes are saved <b>only on this device</b>. Nothing is sent to any server.
-    If you delete the app or clear its data, your entries are gone — so save a backup file now and then (for example to iCloud Drive or OneDrive).</p>
+    If you delete the app or clear its data, your entries are gone — so also save a backup file now and then (for example to iCloud Drive or OneDrive).</p>
     <p class="small">Expenses: <b>${D.expenses.length}</b> · People: <b>${D.people.length}</b> · Notes: <b>${D.notes.length}</b> · Credits: <b>${D.credits.length}</b> · Projects: <b>${D.projects.length}</b> · Last backup: <b>${lb}</b></p>
     <div class="btns">
       <button class="btn primary block" data-act="backup">💾 Save backup file</button>
@@ -1936,6 +1960,69 @@ async function exportProjectsCSV(){
   await shareOrDownload(`projects-${todayStr()}.csv`, "\uFEFF"+rows.join("\r\n"), "text/csv");
 }
 
+/* ---------- weekly automatic backup ----------
+   Once every 7 days the app keeps ONE full copy of all data in its own storage (IndexedDB),
+   separate from the normal data. On Windows (Edge/Chrome) it can also write that copy into a
+   file you pick once (for example in OneDrive). */
+const WEEK = 7*24*60*60*1000;
+const W = { ok: ("indexedDB" in window), info:null, shrunk:false, file:null, fileName:"", fileAt:null, filePerm:"", busy:false };
+const fileSupport = ("showSaveFilePicker" in window);
+function idb(){
+  return new Promise((res,rej)=>{ const r = indexedDB.open("expense-app-backup", 1);
+    r.onupgradeneeded = ()=> r.result.createObjectStore("kv");
+    r.onsuccess = ()=> res(r.result); r.onerror = ()=> rej(r.error); });
+}
+async function kv(mode, key, val){
+  const db = await idb();
+  return new Promise((res,rej)=>{
+    const tx = db.transaction("kv", mode==="get" ? "readonly" : "readwrite"), st = tx.objectStore("kv");
+    const q = mode==="get" ? st.get(key) : mode==="del" ? st.delete(key) : st.put(val, key);
+    tx.oncomplete = ()=>{ db.close(); res(q.result); }; tx.onerror = ()=>{ db.close(); rej(tx.error); };
+  });
+}
+function countEntries(d){ return ["expenses","credits","loans","notes","pmoves","people","projects"].reduce((a,k)=>a+((d[k]||[]).length),0); }
+function fmtDate(iso){ return new Date(iso).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"}); }
+async function writeFile(handle){
+  const w = await handle.createWritable(); await w.write(JSON.stringify(D,null,1)); await w.close();
+  W.fileAt = new Date().toISOString(); await kv("put","fileAt",W.fileAt);
+}
+// force = you tapped "Back up now" (then the size guard is skipped)
+async function weeklyBackup(force){
+  if(!W.ok || W.busy) return; W.busy = true;
+  try{
+    const info = await kv("get","weekly");
+    const now = Date.now(), n = countEntries(D);
+    const due = force || !info || now - Date.parse(info.at) >= WEEK;
+    if(due){
+      if(!force && info && info.entries>=10 && n < info.entries*0.5){
+        W.shrunk = true;     // data got much smaller (or was deleted): keep the old, good backup
+      } else if(n>0){
+        const rec = {at:new Date().toISOString(), entries:n, exp:D.expenses.length, json:JSON.stringify(D)};
+        await kv("put","weekly",rec); W.shrunk = false;
+        if(!force) toast("Weekly backup saved ✓");
+      }
+    }
+    const fresh = await kv("get","weekly"); W.info = fresh ? {at:fresh.at, entries:fresh.entries, exp:(fresh.exp ?? JSON.parse(fresh.json).expenses.length)} : null;
+    // Windows: also write the file you picked
+    W.file = fileSupport ? (await kv("get","fileHandle")) || null : null;
+    W.fileAt = (await kv("get","fileAt")) || null; W.fileName = W.file ? W.file.name : "";
+    if(W.file && !W.shrunk && (force || !W.fileAt || now - Date.parse(W.fileAt) >= WEEK)){
+      let perm = "prompt";
+      try{ perm = await W.file.queryPermission({mode:"readwrite"}); }catch(e){}
+      if(perm!=="granted" && force){ try{ perm = await W.file.requestPermission({mode:"readwrite"}); }catch(e){} }
+      W.filePerm = perm;
+      if(perm==="granted"){ try{ await writeFile(W.file); }catch(e){ W.filePerm = "error"; } }
+    } else if(W.file){ try{ W.filePerm = await W.file.queryPermission({mode:"readwrite"}); }catch(e){ W.filePerm = ""; } }
+  }catch(e){ console.warn("weekly backup", e); W.ok = W.ok && !(e && e.name==="InvalidStateError"); }
+  finally{ W.busy = false; if(V.tab==="settings" && !closeSheet) render(); }
+}
+async function pickBackupFile(){
+  try{
+    const h = await window.showSaveFilePicker({suggestedName:"expense-weekly-backup.json", types:[{description:"Backup file", accept:{"application/json":[".json"]}}]});
+    await kv("put","fileHandle",h); W.file = h; W.fileName = h.name;
+    await writeFile(h); W.filePerm = "granted"; toast("Saved. It will update every week ✓"); render();
+  }catch(e){ if(!(e && e.name==="AbortError")) toast("Could not use that file"); }
+}
 /* ---------- backup / restore / export ---------- */
 async function shareOrDownload(filename, text, mime){
   const blob = new Blob([text], {type:mime});
@@ -2011,6 +2098,11 @@ document.addEventListener("click", async (ev)=>{
   else if(act==="backup") backup();
   else if(act==="csv") exportCSV();
   else if(act==="restore") $("#restoreFile").click();
+  else if(act==="weeklyNow"){ await weeklyBackup(true); toast(W.info ? "Full backup saved ✓" : "Nothing to back up yet"); }
+  else if(act==="weeklyRestore"){ try{ const w = await kv("get","weekly"); if(w) restoreFrom(new Blob([w.json],{type:"application/json"})); }catch(e){ toast("Could not read the weekly backup"); } }
+  else if(act==="weeklyPick") pickBackupFile();
+  else if(act==="weeklyAllow"){ try{ const p = await W.file.requestPermission({mode:"readwrite"}); W.filePerm = p; if(p==="granted"){ await writeFile(W.file); toast("Saved to file ✓"); } }catch(e){ toast("Could not save to the file"); } render(); }
+  else if(act==="weeklyStopFile"){ await kv("del","fileHandle"); await kv("del","fileAt"); W.file=null; W.fileAt=null; W.filePerm=""; render(); toast("Stopped saving to file"); }
   else if(act==="theme"){
     const h=document.documentElement; if(motionOK()){ h.classList.add("theme-fade"); setTimeout(()=>h.classList.remove("theme-fade"),550); }
     if(THEMES[a.dataset.id] && a.dataset.id!==D.settings.theme) colourSplash(THEMES[a.dataset.id].c[0]);
@@ -2042,7 +2134,7 @@ document.addEventListener("click", async (ev)=>{
   else if(act==="hideInstall"){ D.settings.hideInstall=true; save(); render(); }
   else if(act==="install" && deferredPrompt){ deferredPrompt.prompt(); deferredPrompt=null; }
   else if(act==="wipe"){
-    if(await ask("Delete ALL expenses, credits, projects, people, notes, categories and settings on this device? This cannot be undone.","Delete everything",true)){
+    if(await ask("Delete ALL expenses, credits, projects, people, notes, categories and settings on this device? The weekly backup is kept, so you can still restore it from Settings.","Delete everything",true)){
       const th = D.settings.theme; D = freshData(); D.settings.theme = th; V.person=null; V.project=null; V.tab="home"; navDepth=0; curState=stateNow(); try{history.replaceState(curState,"");}catch(e){} save(); render(); toast("All data deleted"); }
   }
 });
@@ -2071,7 +2163,7 @@ function checkNewMonth(){   // if a new month started while the app was open, fo
   if(V.year===oy) V.year = n.getFullYear();
   shownMonth = k;
 }
-document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ checkNewMonth(); if(!closeSheet) render(); } });
+document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ checkNewMonth(); if(!closeSheet) render(); weeklyBackup(false); } });
 
 /* ---------- no pinch-zoom on phones (feels like a normal app) ---------- */
 ["gesturestart","gesturechange","gestureend"].forEach(t=>document.addEventListener(t,(e)=>e.preventDefault(),{passive:false}));   // iPhone Safari pinch
@@ -2083,6 +2175,7 @@ if("serviceWorker" in navigator && location.protocol!=="file:"){
 applyTheme();
 curState = stateNow(); try{ history.replaceState(curState, ""); }catch(e){}
 render();
+setTimeout(()=>weeklyBackup(false), 1500);   // weekly automatic backup (runs after the app is on screen)
 </script>
 </body>
 </html>
